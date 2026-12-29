@@ -68,7 +68,12 @@ summary{font-weight:bold;cursor:pointer;font-size:18px}.send{background:#d90f0f;
 <main class="w"><input id="q" type="search" placeholder="🔎 Pretraži..." aria-label="Pretraži" autocomplete="off"><div id="sug" hidden></div><div id="out"></div></main>
 <div class="foot"><button id="copy">📋 Kopiraj listu za nabavku</button></div>
 </div>
-<script>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js';
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
+import {getFirestore,doc,getDoc,setDoc,onSnapshot,runTransaction} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
+const firebaseConfig={apiKey:"AIzaSyBcwRl8Jb0mQbS_EGGPpArvsk3jXt8BnQg",authDomain:"lista-adrenalin-lager.firebaseapp.com",projectId:"lista-adrenalin-lager",storageBucket:"lista-adrenalin-lager.firebasestorage.app",messagingSenderId:"490356679222",appId:"1:490356679222:web:e72286325a3ea9b1532e97"};
+const firebase=initializeApp(firebaseConfig),auth=getAuth(firebase),db=getFirestore(firebase),stock=doc(db,'inventory','shared');
 const P=`Lager lista|Lagerliste|Stock list
 Prijava|Innlogging|Log in
 Korisničko ime|Brukernavn|Username
@@ -180,26 +185,19 @@ const DR=["Coca-Cola","Coca-Cola Zero","Fanta","Fanta Exotic","Powerade","Urge",
 let D=[...DR.map(n=>mk("g","🥤",n,"paket")),...["kola","borovnica","mango","jagoda","malina"].map(n=>mk("sl","🍧","Slush "+n,"kom")),mk("g","🧻","Salvete","pak."),mk("g","🧻","Papir mali","kom"),mk("g","🧻","Papir veliki","kom"),mk("g","🍕","Pizze","kom"),mk("g","🧀","Sir","pak."),mk("g","🍖","Šunka","pak."),mk("g","🌶️","Peperoni","pak."),mk("sd","🍦","Sladoled","kom"),mk("g","🥐","Čokoladni kroasani","kom"),mk("g","🌀","Kanelboller","kom"),
 ...["S","M","L","XL"].map(v=>mk("c","🧦","Čarape "+v,"pari")),...DR.map(n=>mk("p","🥤",n,"kom"))];
 const BASE=new Set(D.map(a=>a.s+"|"+a.n));
-try{const old=JSON.parse(localStorage.getItem("lager2"));if(old){
- if(!localStorage.getItem("v3")){D.forEach(n=>{if(!old.some(a=>a.s===n.s&&a.n===n.n))old.push(n)});D=old.filter(a=>!(a.q===null&&(a.n==="Pića"||a.n==="Otvorena pakovanja pića")));localStorage.setItem("lager2",JSON.stringify(D));}else D=old}
- localStorage.setItem("v3","1");
- if(!localStorage.getItem("v4")){const base=[...["Fanta Exotic","Powerade"].flatMap(n=>[mk("g","🥤",n,"paket"),mk("p","🥤",n,"kom")]),...["kola","borovnica","mango","jagoda","malina"].map(n=>mk("sl","🍧","Slush "+n,"kom"))];
-  D=D.filter(a=>!(["Sprite","Solo","Slush"].includes(a.n)&&!a.q));base.forEach(n=>{if(!D.some(a=>a.s===n.s&&a.n===n.n))D.push(n)});
-  D.forEach(a=>{if(a.n==="Papir mali")a.ic="🧻";if(a.s==="g"&&a.u==="pak."&&DR.includes(a.n))a.u="paket"});
-  localStorage.setItem("lager2",JSON.stringify(D));localStorage.setItem("v4","1")}}catch(e){}
 let tab="all",user="";
-const $=i=>document.getElementById(i),save=()=>{try{localStorage.setItem("lager2",JSON.stringify(D))}catch(e){}};
+const $=i=>document.getElementById(i),save=()=>queueSave();
 const low=a=>a.b>0;
 D.forEach(a=>{if(a.s==="g"&&a.ic==="🍦")a.s="sd"});
 const hit=(a,q)=>(" "+a.n+" "+tr(a.n)+" "+(a.tr||[]).join(" ")).toLowerCase().includes(" "+q);
-const isAdmin=()=>user.toLowerCase()==="admin";
+const isAdmin=()=>auth.currentUser?.email === "admin@lista-lager.invalid";
 let cats=[];try{cats=JSON.parse(localStorage.getItem("cats"))||[]}catch(e){}
 cats.forEach(c=>S.push([c.id,c.n]));
 const saveCats=()=>{try{localStorage.setItem("cats",JSON.stringify(cats))}catch(e){}};
 function learn(o){if(o.tr&&!M.has(o.n)){M.set(o.n,[o.n,o.tr[0],o.tr[1]]);rebuild()}}
 async function translate(o){
  try{o.tr=await Promise.all(["nb","en"].map(async l=>{const j=await(await fetch(`https://api.mymemory.translated.net/get?langpair=hr|${l}&q=${encodeURIComponent(o.n)}`)).json();if(j.responseStatus!=200)throw 0;return j.responseData.translatedText}))}catch(e){return}
- learn(o);save();saveCats();draw()}
+ learn(o);saveCats();draw()}
 function el(t,c,x=""){const e=document.createElement(t);e.className=c;e.textContent=x;return e}
 function btn(c,x,f){const b=el("button",c,x);b.onclick=f;return b}
 function party(){for(let i=0;i<60;i++){const b=el("i","bit");b.style.cssText=`left:${Math.random()*100}vw;background:${["#ffc400","#fff","#ff5a1f","#1fa34a"][i%4]};animation-delay:${Math.random()*.5}s`;document.body.append(b);setTimeout(()=>b.remove(),2500)}}
@@ -274,23 +272,17 @@ $("q").oninput=()=>{const q=$("q").value.trim().toLowerCase(),m=q?D.filter(a=>hi
  tab="all";draw();$("sug").hidden=!m.length;
  $("sug").replaceChildren(...m.map(a=>btn("",a.ic+" "+a.n+" · "+S.find(x=>x[0]===a.s)[1],()=>{$("q").value=tr(a.n);tab=a.s;$("sug").hidden=true;draw()})))};
 $("copy").onclick=async e=>{const t=D.filter(a=>low(a)&&!a.x&&a.b>(a.o||0)).map(a=>`• ${a.n}: ${a.b-(a.o||0)} ${a.u} (${S.find(x=>x[0]===a.s)[1]})`).join("\n");let m="Nema ništa za nabavku";if(t){try{await navigator.clipboard.writeText(tr("Za nabavku:\n"+t));m="✅ Kopirano!"}catch(x){m="Kopiranje nije uspjelo"}}e.target.textContent=m;setTimeout(()=>e.target.textContent="📋 Kopiraj listu za nabavku",2000)};
-let isNew=false,users={};
-try{users=JSON.parse(localStorage.getItem("users"))||{}}catch(e){}
-const hash=t=>String([...t].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261));
-function enter(n){user=n;try{sessionStorage.setItem("user",n)}catch(e){}$("login").hidden=true;$("app").hidden=false;$("out2").textContent="Odjavi se ("+n+")";draw()}
+let isNew=false, registering=false, unsub=null, revision=null, pending=0, generation=0, queue=Promise.resolve();
+const clone=x=>JSON.parse(JSON.stringify(x));
+function applyStock(data){if(!Array.isArray(data.items)||!Number.isInteger(data.revision))throw Error('Invalid inventory');D=clone(data.items);revision=data.revision;for(const a of D){if(!S.some(x=>x[0]===a.s))S.push([a.s,a.s]);learn(a)}draw()}
+function queueSave(){if(revision===null||!auth.currentUser)return;const items=clone(D),g=generation;pending++;queue=queue.then(async()=>{if(g!==generation)return;const expected=revision;await runTransaction(db,async tx=>{const snap=await tx.get(stock);if(!snap.exists()||snap.data().revision!==expected)throw Error('conflict');tx.update(stock,{items,revision:expected+1})});revision=expected+1;}).catch(async e=>{if(g!==generation)return;generation++;pending=0;revision=null;alert('Izmjena nije sačuvana. Učitaj stranicu ponovo. / Change not saved. Reload the page.');try{const snap=await getDoc(stock);if(snap.exists())applyStock(snap.data())}catch(x){console.error(x)}}).finally(()=>{if(g===generation)pending--});}
+function error(msg){$('err').textContent=msg;}
+async function enter(u){const membership=await getDoc(doc(db,'approvedUsers',u.uid));if(!membership.exists()){await signOut(auth);error('Pristup nije odobren.');return}const snap=await getDoc(stock);if(!snap.exists())throw Error('Inventory missing');user=u.email.split('@')[0];applyStock(snap.data());$('login').hidden=true;$('app').hidden=false;$('out2').textContent='Odjavi se ('+user+')';if(unsub)unsub();unsub=onSnapshot(stock,s=>{if(s.exists()&&!pending&&s.data().revision!==revision)applyStock(s.data())},e=>console.error(e));}
 function mode(v){isNew=v;const k=$("lf").elements.k;k.hidden=!v;k.required=v;$("lt").textContent=v?"Novi nalog":"Prijava";$("go").textContent=v?"Napravi nalog":"Prijavi se";$("sw").textContent=v?"Već imaš nalog? Prijavi se":"Nemaš nalog? Napravi ga";$("err").textContent=""}
 $("sw").onclick=()=>mode(!isNew);
-$("lf").onsubmit=e=>{e.preventDefault();const f=e.target,n=f.u.value.trim(),k="_"+n.toLowerCase(),h=hash(f.p.value);
- if(!n)return;
- if(n.toLowerCase()==="admin"&&!isNew){if(f.p.value!=="123456"){$("err").textContent="Pogrešno ime ili lozinka.";return}f.reset();enter("admin");return}
- if(isNew){if(f.elements.k.value!=="HalaMadrid1902Madrid"){$("err").textContent="Pogrešan kod firme.";return}
- if(k==="_admin"||users[k]){$("err").textContent="To ime je već zauzeto.";return}users[k]=h;try{localStorage.setItem("users",JSON.stringify(users))}catch(x){}}
- else if(users[k]!==h){$("err").textContent="Pogrešno ime ili lozinka.";return}
- f.reset();enter(n)};
-$("out2").onclick=()=>{user="";try{sessionStorage.removeItem("user")}catch(e){}$("app").hidden=true;$("login").hidden=false;mode(false)};
-cats.forEach(learn);D.forEach(learn);
-[...cats,...D.filter(a=>!BASE.has(a.s+"|"+a.n))].filter(o=>!o.tr&&!M.has(o.n)).forEach(translate);
-mode(!Object.keys(users).length);
-try{const n=sessionStorage.getItem("user");if(n)enter(n)}catch(e){}
+$('lf').onsubmit=async e=>{e.preventDefault();const f=e.target,n=f.u.value.trim().toLowerCase();if(!n)return;registering=true;$('go').disabled=true;try{const email=n+'@lista-lager.invalid';if(isNew){const code=f.elements.k.value.trim();if(!/^[A-Za-z0-9_-]{20,80}$/.test(code))throw Error('Pogrešan kod firme.');const c=await createUserWithEmailAndPassword(auth,email,f.p.value);try{await setDoc(doc(db,'approvedUsers',c.user.uid),{code})}catch(err){await signOut(auth);throw Error('Pogrešan kod firme.')}}else await signInWithEmailAndPassword(auth,email,f.p.value);await enter(auth.currentUser);f.reset()}catch(err){error(err.message==='Pogrešan kod firme.'?err.message:'Prijava ili povezivanje nije uspjelo: '+(err.code||err.message));console.error(err)}finally{registering=false;$('go').disabled=false}};
+$('out2').onclick=async()=>{await queue;await signOut(auth);mode(false)};
+mode(false);
+onAuthStateChanged(auth,u=>{if(registering)return;if(u)enter(u).catch(e=>error('Greška pri povezivanju: '+(e.code||e.message)));else{if(unsub)unsub();unsub=null;generation++;pending=0;revision=null;user='';$('app').hidden=true;$('login').hidden=false;}});
 </script>
 </body></html>
